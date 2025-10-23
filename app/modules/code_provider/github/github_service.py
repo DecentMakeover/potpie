@@ -26,6 +26,48 @@ logger = logging.getLogger(__name__)
 
 
 class GithubService:
+    @staticmethod
+    def validate_repo_name(repo_name: str) -> None:
+        """
+        Validate that repository name follows GitHub's format: owner/repo.
+
+        Args:
+            repo_name: The repository name to validate
+
+        Raises:
+            ValueError: If repo_name doesn't match the expected format
+
+        Expected format:
+            - owner: alphanumeric characters, dashes, or underscores
+            - separator: forward slash (/)
+            - repo: alphanumeric characters, dashes, underscores, or dots
+
+        Examples:
+            Valid: "owner/repo", "my-org/my-repo", "user_123/repo.name"
+            Invalid: "repo", "owner/", "/repo", "owner//repo"
+        """
+        if not repo_name or not isinstance(repo_name, str):
+            raise ValueError(
+                "Repository name must be a non-empty string in the format 'owner/repo'"
+            )
+
+        # GitHub repository name pattern: owner/repo
+        # Owner and repo can contain alphanumeric, dashes, underscores, and dots
+        pattern = r'^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$'
+
+        if not re.match(pattern, repo_name):
+            raise ValueError(
+                f"Invalid repository name format: '{repo_name}'. "
+                "Expected format: 'owner/repo' where owner and repo contain only "
+                "alphanumeric characters, dashes, underscores, or dots."
+            )
+
+        # Check for consecutive slashes or leading/trailing slashes
+        if '//' in repo_name or repo_name.startswith('/') or repo_name.endswith('/'):
+            raise ValueError(
+                f"Invalid repository name format: '{repo_name}'. "
+                "Repository name cannot have consecutive, leading, or trailing slashes."
+            )
     gh_token_list: List[str] = []
 
     @classmethod
@@ -516,7 +558,15 @@ class GithubService:
                         detail=f"Error fetching branches for local repo: {str(e)}",
                     )
             else:
-                # Handle GitHub repository (existing functionality)
+                # Handle GitHub repository - validate format first
+                try:
+                    self.validate_repo_name(repo_name)
+                except ValueError as ve:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=str(ve),
+                    )
+
                 github, repo = self.get_repo(repo_name)
                 default_branch = repo.default_branch
                 branches = repo.get_branches()
@@ -764,6 +814,21 @@ class GithubService:
         return "\n".join(_format_node(structure))
 
     async def check_public_repo(self, repo_name: str) -> bool:
+        """
+        Check if a repository is publicly accessible on GitHub.
+
+        Args:
+            repo_name: Repository name in the format 'owner/repo'
+
+        Returns:
+            bool: True if the repository is public and accessible, False otherwise
+
+        Raises:
+            ValueError: If repo_name doesn't match the expected format
+        """
+        # Validate repository name format
+        self.validate_repo_name(repo_name)
+
         try:
             github = self.get_public_github_instance()
             github.get_repo(repo_name)
